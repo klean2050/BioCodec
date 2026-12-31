@@ -69,7 +69,6 @@ def aggregate_session(names, logits, probas, labels):
 def evaluate(config, model, testloader):
     model.eval()
 
-    # only these datasets have contiguous windows within a recording
     contiguous = config.datasets.name in ("TUAB", "SleepEDF")
     agg = config.eval.aggregate if contiguous else 0
     hop = config.eval.hop_sec

@@ -49,6 +49,6 @@ distributed:
 
 hydra:
   job:
-    chdir: True  # save checkpoints in the run folder
+    chdir: True
   run:
     dir: runs/emg_${now:%Y-%m-%d}_${now:%H-%M-%S}

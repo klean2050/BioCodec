@@ -151,7 +151,6 @@ def test_one_epoch(epoch, model, testloader, config):
     if config.distributed.data_parallel and dist.get_rank() != 0:
         return  # Only log from the main process
 
-    # reconstruction loss, weighted as in training
     loss = losses["l_t"] * 0.2 + losses["l_f"]
     log_msg = f"| TEST | epoch: {epoch} | Loss: {loss:.4f}"
     for k, l in losses.items():
