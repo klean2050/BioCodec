@@ -2,6 +2,9 @@
 
 # BioCodec: Biosignal Tokenization Module
 
+[![arXiv](https://img.shields.io/badge/arXiv-2510.09095-b31b1b.svg)](https://arxiv.org/abs/2510.09095)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Official implementation for the paper "Neural Codecs as Biosignal Tokenizers".
 
 </div>
