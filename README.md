@@ -58,7 +58,8 @@ python -m biocodec.ft_trainer datasets.name=BCIIV2A \
     model.n_channels=22 model.n_classes=4 model.n_timesteps=84
 ```
 
-The remaining options are in `biocodec/configs/ft_config.yaml`. Training logs to Weights & Biases; set `WANDB_MODE=disabled` to turn it off.
+The remaining options are in `biocodec/configs/ft_config.yaml`.
+Training logs to Weights & Biases, set `WANDB_MODE=disabled` to turn it off.
 
 ## Acknowledgements
 
