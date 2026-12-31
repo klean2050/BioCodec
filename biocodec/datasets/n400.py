@@ -1,14 +1,13 @@
 import numpy as np, pandas as pd
-import hydra, mne, os, h5py, json, torch
+import hydra, mne, os, h5py, torch
 from tqdm import tqdm
-from scipy.io import loadmat
 from torch.utils.data import Dataset
-from typing import List, Tuple, Dict, Optional
+from typing import List, Tuple, Optional
 
 import warnings
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class N400Dataset(Dataset):
@@ -27,7 +26,7 @@ class N400Dataset(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/n400/",
+        root: str = None,
         config: dict = None,
         sr: int = 512,  # Original sampling rate
         normalize: bool = True,
@@ -37,7 +36,7 @@ class N400Dataset(Dataset):
         transform=None,
     ):
         super().__init__()
-        self.root = root
+        self.root = root or config.datasets.raw_path
         self.config = config
         self.normalize = normalize
         self.transform = transform
@@ -55,10 +54,9 @@ class N400Dataset(Dataset):
             # create and load everyone
             codes_file = "N400_24.h5"
             codes_filepath = os.path.join(self.codes_path, codes_file)
-            if not os.path.exists(codes_filepath) or True:
+            if not os.path.exists(codes_filepath):
                 self.preprocess(
                     codes_path=codes_filepath,
-                    codec_path=self.config.common.codec_path if config else None,
                     subjects=list(range(1, 25))
                 )
             # select the subjects to keep
@@ -74,7 +72,6 @@ class N400Dataset(Dataset):
                 if not os.path.exists(codes_filepath):
                     self.preprocess(
                         codes_path=codes_filepath,
-                        codec_path=self.config.common.codec_path if config else None,
                         subjects=these_subjects
                     )
                 data = self._load_preprocessed(codes_filepath, subjects=these_subjects)
@@ -88,38 +85,8 @@ class N400Dataset(Dataset):
         
         print(f"Loaded {len(self.eeg)} samples from {len(set(self.names))} subjects.")
 
-    def preprocess(self, codes_path: str, codec_path: Optional[str], subjects: List[int]):
-        # Initialize codec model
-        model = BioCodecModel._get_optimized_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-        
-        # Load codec state dict
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        if "model_state_dict" in checkpoint:
-            state_dict = checkpoint["model_state_dict"]
-        elif "state_dict" in checkpoint:
-            state_dict = checkpoint["state_dict"]
-        else:
-            state_dict = checkpoint
-            
-        # Handle _orig_mod prefix
-        if any(key.startswith("_orig_mod.") for key in state_dict.keys()):
-            state_dict = {
-                key.replace("_orig_mod.", ""): value
-                for key, value in state_dict.items()
-            }
-            
-        model.load_state_dict(state_dict)
-        model = model.cuda()
-        model.eval()
+    def preprocess(self, codes_path: str, subjects: List[int]):
+        model = load_codec(self.config)
 
         all_codes = []
         all_stims = []
@@ -181,7 +148,7 @@ class N400Dataset(Dataset):
         bdf_file = os.path.join(self.root, sub_id, "eeg", f"{sub_id}_task-N400Stimset_eeg.bdf")
         if not os.path.exists(bdf_file):
             print(f"BDF file not found: {bdf_file}")
-            return False
+            return [], [], []
             
         # Load and filter raw EEG data
         raw = mne.io.read_raw_bdf(bdf_file, preload=True, verbose=False)

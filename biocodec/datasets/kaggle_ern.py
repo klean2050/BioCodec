@@ -4,7 +4,7 @@ from torch.utils.data import Dataset
 from scipy import signal
 from tqdm import tqdm
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class KaggleERN(Dataset):
@@ -45,7 +45,7 @@ class KaggleERN(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/kaggle-ern/",
+        root: str = None,
         config: dict = None,
         sr: int = 250,
         pre_sec: float = 0.2,
@@ -58,7 +58,7 @@ class KaggleERN(Dataset):
         super().__init__()
         self.sr = sr
         self.config = config
-        self.root = root
+        self.root = root or config.datasets.raw_path
         self.pre_sec = float(pre_sec)
         self.post_sec = float(post_sec)
         self.normalize = normalize
@@ -66,7 +66,6 @@ class KaggleERN(Dataset):
         self.transform = transform
         self.splits = [0] if mode == "test" else splits
         
-        data_dir = os.path.join(self.root, self.mode)
         all_splits = self.get_subject_splits(self.mode)
 
         self.data = []
@@ -76,15 +75,14 @@ class KaggleERN(Dataset):
         self.codes_path = self.config.datasets.codes_path
         for split in self.splits:
             codes_file = f"KaggleERN_{self.mode}_split{split}.h5"
-            if not os.path.exists(self.codes_path + codes_file):
+            if not os.path.exists(os.path.join(self.codes_path, codes_file)):
                 self.preprocess(
-                    codes_path=self.codes_path + codes_file,
-                    codec_path=self.config.common.codec_path,
+                    codes_path=os.path.join(self.codes_path, codes_file),
                     subjects=all_splits[split],
                 )
 
             # Load preprocessed data
-            self.h5_file = h5py.File(self.codes_path + codes_file, "r")
+            self.h5_file = h5py.File(os.path.join(self.codes_path, codes_file), "r")
             self.data.extend(self.h5_file["eeg_input"])
             self.labels.extend(self.h5_file["eeg_label"])
             self.names.extend(self.h5_file["eeg_name"])
@@ -162,7 +160,7 @@ class KaggleERN(Dataset):
         return raw_processed
 
     def extract_epochs(self, raw, tmin=-0.2, tmax=1.0):
-        events = mne.events_from_annotations(raw)
+        events = mne.events_from_annotations(raw, event_id={"0": 1, "1": 2})
         return mne.Epochs(
             raw, events[0],
             event_id=events[1],
@@ -172,43 +170,15 @@ class KaggleERN(Dataset):
             preload=True
         )
 
-    def preprocess(self, codes_path, codec_path, subjects):
-        # Initialize codec model
-        model = BioCodecModel._get_optimized_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-
-        # Load codec state dict
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        if "model_state_dict" in checkpoint:
-            state_dict = checkpoint["model_state_dict"]
-        elif "state_dict" in checkpoint:
-            state_dict = checkpoint["state_dict"]
-        else:
-            state_dict = checkpoint
-
-        # Handle _orig_mod prefix from torch.compile()
-        if any(key.startswith("_orig_mod.") for key in state_dict.keys()):
-            state_dict = {
-                key.replace("_orig_mod.", ""): value
-                for key, value in state_dict.items()
-            }
-
-        model.load_state_dict(state_dict)
-        model = model.cuda()
-        model.eval()
+    def preprocess(self, codes_path, subjects):
+        model = load_codec(self.config)
         
         data = self.load_data(os.path.join(self.root, self.mode))
         data = {k: v for k, v in data.items() if k.split("_")[1] in subjects}
-        ch_locations = pd.read_csv(self.root + "ChannelsLocation.csv")
-        mode_labels = pd.read_csv(self.root + f"{self.mode.capitalize()}Labels.csv")
+        ch_locations = pd.read_csv(os.path.join(self.root, "ChannelsLocation.csv"))
+        mode_labels = pd.read_csv(
+            os.path.join(self.root, f"{self.mode.capitalize()}Labels.csv")
+        )
         raw_objects = self.create_raw_objects(
             data, ch_locations, sr=200, mode_labels=mode_labels
         )
@@ -285,7 +255,6 @@ def main(config):
     torch.backends.cudnn.enabled = False
 
     dataset = KaggleERN(
-        root="/PATH/TO/kaggle-ern/",
         config=config,
         mode="test",
         splits=[0, 1, 2, 3],

@@ -1,9 +1,9 @@
 import numpy as np, torch
-import hydra, mne, os, h5py, pickle
+import hydra, os, h5py, pickle
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class MCSDataset(Dataset):
@@ -20,7 +20,7 @@ class MCSDataset(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/MCS_EMG/",
+        root: str = None,
         config: dict = None,
         sr: int = 1000,
         normalize: bool = True,
@@ -31,7 +31,7 @@ class MCSDataset(Dataset):
         self.normalize = normalize
         self.transform = transform
         self.config = config
-        self.root = root
+        self.root = root or config.datasets.raw_path
         self.sr = sr
 
         self.codes_path = self.config.datasets.codes_path
@@ -39,15 +39,14 @@ class MCSDataset(Dataset):
         all_data, all_labels = [], []
         for this_fold in folds:
             codes_file = f"MCS_{this_fold}.h5"
-            if not os.path.exists(self.codes_path + codes_file):
+            if not os.path.exists(os.path.join(self.codes_path, codes_file)):
                 self.preprocess(
-                    codes_path=self.codes_path + codes_file,
-                    codec_path=self.config.common.codec_path,
+                    codes_path=os.path.join(self.codes_path, codes_file),
                     testfold=this_fold,
                 )
 
             # Load pre-processed data
-            self.h5_file = h5py.File(self.codes_path + codes_file, "r")
+            self.h5_file = h5py.File(os.path.join(self.codes_path, codes_file), "r")
             all_data.extend(self.h5_file["emg_input"][:])
             all_labels.extend(self.h5_file["emg_label"][:])
             self.h5_file.close()
@@ -60,42 +59,12 @@ class MCSDataset(Dataset):
         self.data = self.data[valid_indices]
         self.labels = self.labels[valid_indices]
 
-    def preprocess(self, codes_path, codec_path, testfold):
+    def preprocess(self, codes_path, testfold):
         print(f"Preprocessing fold {testfold}")
         actual = self.FOLD_MAPPING[testfold]
         proc_path = os.path.join(self.root, f"testfold_{actual}.pkl")
 
-        # Initialize codec model
-        model = BioCodecModel._get_emg_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-
-        # Load codec state dict
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        if "model_state_dict" in checkpoint:
-            state_dict = checkpoint["model_state_dict"]
-        elif "state_dict" in checkpoint:
-            state_dict = checkpoint["state_dict"]
-        else:
-            state_dict = checkpoint
-
-        # Handle _orig_mod prefix from torch.compile()
-        if any(key.startswith("_orig_mod.") for key in state_dict.keys()):
-            state_dict = {
-                key.replace("_orig_mod.", ""): value
-                for key, value in state_dict.items()
-            }
-
-        model.load_state_dict(state_dict)
-        model = model.cuda()
-        model.eval()
+        model = load_codec(self.config, is_emg=True)
 
         codes_data, proc_labels = [], []
         with open(proc_path, "rb") as f:

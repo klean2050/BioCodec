@@ -3,7 +3,7 @@ import hydra, mne, os, h5py
 from scipy.io import loadmat
 from torch.utils.data import Dataset
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class BCI2aDataset(Dataset):
@@ -27,10 +27,9 @@ class BCI2aDataset(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/BCICIV_2a/",
+        root: str = None,
         config: dict = None,
         sr: int = 250,
-        mode: str = "T",  # T or E
         pre_sec: float = 1.0,
         post_sec: float = 4.0,
         normalize: bool = True,
@@ -38,31 +37,30 @@ class BCI2aDataset(Dataset):
         transform=None,
     ):
         super().__init__()
-        assert mode in ("T", "E")
         self.sr = sr
         self.config = config
-        self.root = root
-        self.mode = mode
+        self.root = root or config.datasets.raw_path
         self.pre_sec = float(pre_sec)
         self.post_sec = float(post_sec)
         self.normalize = normalize
         self.transform = transform
 
         self.codes_path = self.config.datasets.codes_path
-        if not os.path.exists(self.codes_path + f"BCI2a_{self.mode}.h5"):
-            self.preprocess(
-                codes_path=self.codes_path + f"BCI2a_{self.mode}.h5",
-                codec_path=self.config.common.codec_path,
-            )
+        for mode in ("T", "E"):  # training and evaluation sessions
+            if not os.path.exists(os.path.join(self.codes_path, f"BCI2a_{mode}.h5")):
+                self.preprocess(
+                    codes_path=os.path.join(self.codes_path, f"BCI2a_{mode}.h5"),
+                    mode=mode,
+                )
 
-        self.h5_file = h5py.File(self.codes_path + f"BCI2a_T.h5", "r")
+        self.h5_file = h5py.File(os.path.join(self.codes_path, "BCI2a_T.h5"), "r")
         self.data = list(self.h5_file["eeg_input"])
         self.labels = list(self.h5_file["eeg_label"])
         self.names = self.h5_file["eeg_name"]
         self.names = np.array([n.decode("utf-8") for n in self.names])
 
         self.h5_file.close()
-        self.h5_file = h5py.File(self.codes_path + f"BCI2a_E.h5", "r")
+        self.h5_file = h5py.File(os.path.join(self.codes_path, "BCI2a_E.h5"), "r")
         self.data = np.concatenate((self.data, self.h5_file["eeg_input"]), axis=0)
         self.labels = np.concatenate((self.labels, self.h5_file["eeg_label"]), axis=0)
         self.names = np.concatenate(
@@ -81,34 +79,15 @@ class BCI2aDataset(Dataset):
         self.labels = self.labels[mask]
         self.names = self.names[mask]
 
-    def preprocess(self, codes_path, codec_path):
-        # initialize the codec
-        model = BioCodecModel._get_optimized_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-        # load state dict from codec path
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        checkpoint["model_state_dict"] = {
-            k.replace("_orig_mod.", ""): v
-            for k, v in checkpoint["model_state_dict"].items()
-        }
-        model.load_state_dict(checkpoint["model_state_dict"])
-        model = model.cuda()
-        model.eval()
+    def preprocess(self, codes_path, mode):
+        model = load_codec(self.config)
 
         # load EEG data
         gdf_files = sorted(
             [
                 f
                 for f in os.listdir(self.root)
-                if f.endswith(".gdf") and f[3] == self.mode
+                if f.endswith(".gdf") and f[3] == mode
             ]
         )
 
@@ -126,6 +105,8 @@ class BCI2aDataset(Dataset):
             non_eog = [ch for ch in raw.ch_names if "EOG" not in ch.upper()]
             picks = mne.pick_channels(raw.ch_names, include=non_eog)
             raw.pick(picks, verbose=False)
+            raw.set_eeg_reference("average", verbose=False)
+            raw.filter(l_freq=0.5, h_freq=40, verbose=False)
 
             # Extract events and epochs
             events = mne.events_from_annotations(
@@ -142,7 +123,7 @@ class BCI2aDataset(Dataset):
 
             # For evaluation
             eval_labels = None
-            if self.mode == "E":
+            if mode == "E":
                 # Provided labels are 1..4
                 mat_path = os.path.join(self.root, f"{rec_id}E.mat")
                 md = loadmat(mat_path)["classlabel"]
@@ -171,7 +152,7 @@ class BCI2aDataset(Dataset):
                     # permute to [C=22, T, n_q] for saving
                     codes_data.append(codes.permute(0, 2, 1).cpu())
 
-                if self.mode == "T":
+                if mode == "T":
                     proc_labels.append(int(e[2]) - 1)
                 else:
                     # use provided eval label order
@@ -213,7 +194,7 @@ class BCI2aDataset(Dataset):
 @hydra.main(config_path="../configs", config_name="ft_config", version_base=None)
 def main(config):
     torch.backends.cudnn.enabled = False
-    dataset = BCI2aDataset(config=config, mode="T")
+    dataset = BCI2aDataset(config=config)
     print("Dataset length:", len(dataset))
     
     eeg_in, label, name = dataset[0]

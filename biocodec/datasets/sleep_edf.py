@@ -1,11 +1,10 @@
-import numpy as np, torch, pandas as pd
+import numpy as np, torch
 import hydra, os, h5py, mne, glob
 from torch.utils.data import Dataset
-from scipy import signal
 from tqdm import tqdm
-from typing import List, Tuple, Optional
+from typing import List
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 mne.set_log_level("ERROR")
 
 import warnings
@@ -71,7 +70,7 @@ class SleepEDFDataset(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/sleep-edf/",
+        root: str = None,
         config: dict = None,
         sr: int = 250,
         window_size: int = 30,  # seconds
@@ -83,7 +82,7 @@ class SleepEDFDataset(Dataset):
         super().__init__()
         self.sr = sr
         self.config = config
-        self.root = root
+        self.root = root or config.datasets.raw_path
         self.window_size = window_size
         self.normalize = normalize
         self.transform = transform
@@ -99,15 +98,14 @@ class SleepEDFDataset(Dataset):
         self.codes_path = self.config.datasets.codes_path
         for split in self.splits:
             codes_file = f"SleepEDF_split{split}_new.h5"
-            if not os.path.exists(self.codes_path + codes_file):
+            if not os.path.exists(os.path.join(self.codes_path, codes_file)):
                 self.preprocess(
-                    codes_path=self.codes_path + codes_file,
-                    codec_path=self.config.common.codec_path,
+                    codes_path=os.path.join(self.codes_path, codes_file),
                     subjects=all_splits[split],
                 )
 
             # Load pre-processed data
-            self.h5_file = h5py.File(self.codes_path + codes_file, "r")
+            self.h5_file = h5py.File(os.path.join(self.codes_path, codes_file), "r")
             self.data.extend(self.h5_file["eeg_input"])
             self.labels.extend(self.h5_file["eeg_label"])
             self.names.extend(self.h5_file["eeg_name"])
@@ -153,38 +151,8 @@ class SleepEDFDataset(Dataset):
             
         return edf_files, annotation_files
 
-    def preprocess(self, codes_path, codec_path, subjects):
-        # Initialize codec model
-        model = BioCodecModel._get_optimized_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-
-        # Load codec state dict
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        if "model_state_dict" in checkpoint:
-            state_dict = checkpoint["model_state_dict"]
-        elif "state_dict" in checkpoint:
-            state_dict = checkpoint["state_dict"]
-        else:
-            state_dict = checkpoint
-
-        # Handle _orig_mod prefix from torch.compile()
-        if any(key.startswith("_orig_mod.") for key in state_dict.keys()):
-            state_dict = {
-                key.replace("_orig_mod.", ""): value
-                for key, value in state_dict.items()
-            }
-
-        model.load_state_dict(state_dict)
-        model = model.cuda()
-        model.eval()
+    def preprocess(self, codes_path, subjects):
+        model = load_codec(self.config)
         
         # Find files for target subjects
         edf_files, annotation_files = self._find_files(subjects)
@@ -218,8 +186,8 @@ class SleepEDFDataset(Dataset):
             for onset, dur, desc in zip(onsets, durations, descriptions):
                 if dur >= 3e6:  # very long annotations
                     # keep last 30 minutes
-                    dur = 30 * 60 * self.sr
                     onset = onset + (dur - 30 * 60 * self.sr)
+                    dur = 30 * 60 * self.sr
 
                 n_epochs = int(dur / (30 * self.sr))
                 if desc in self.SLEEP_STAGES and self.SLEEP_STAGES[desc] != -1:
@@ -271,44 +239,6 @@ class SleepEDFDataset(Dataset):
         
         # Stack and convert to numpy
         codes_data = torch.cat(codes_data, dim=0).cpu().numpy()
-
-        # Save to HDF5
-        if os.path.exists(codes_path):
-            os.remove(codes_path)
-        with h5py.File(codes_path, "w") as h5_file:
-            h5_file.create_dataset("eeg_input", data=codes_data)
-            h5_file.create_dataset("eeg_label", data=proc_labels)
-            h5_file.create_dataset("eeg_name", data=proc_names)
-        print(f"Saved preprocessed data to {codes_path}")
-        return
-
-        codes_data = []
-        for seg in tqdm(proc_data, desc="Extracting codes"):
-            # Convert to tensor (C, T)
-            seg = torch.tensor(seg, dtype=torch.float32)
-            if self.normalize:
-                mu = seg.mean(dim=1, keepdim=True)
-                sd = seg.std(dim=1, keepdim=True)
-                seg = (seg - mu) / (sd + 1e-8)
-
-            # Extract codes
-            chunks = seg.split(self.sr * 5, dim=1)  # [6, C, 5*sr]
-            # convert to [6*C, 5*sr]
-            chunks = [c.reshape(-1, c.shape[-1]) for c in chunks]
-            with torch.no_grad():
-                inp = chunks.unsqueeze(1).cuda()  # Add channel dim
-                enc_frames = model.encode(inp)
-                # Extract codes in shape [6*C, n_q, T]
-                codes = torch.cat([c for c, _ in enc_frames], dim=-1)
-                # Reshape to [5, C, n_q, T]
-                codes = codes.view(5, -1, codes.shape[1], codes.shape[2])
-                print(codes[0, 0])
-                # Permute to [5, C, T, n_q] for consistency
-                codes_data.append(codes.permute(0, 1, 3, 2))
-
-        # Stack and convert to numpy
-        codes_data = torch.cat(codes_data, dim=0).cpu().numpy()
-        print(f"Processed {len(codes_data)} epochs from {len(set(proc_names))} subjects")
 
         # Save to HDF5
         if os.path.exists(codes_path):

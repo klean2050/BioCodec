@@ -2,7 +2,7 @@ import numpy as np, torch
 import hydra, mne, os, h5py
 from torch.utils.data import Dataset
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class EEGMMIDataset(Dataset):
@@ -28,7 +28,7 @@ class EEGMMIDataset(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/eegmmidb/",
+        root: str = None,
         config: dict = None,
         sr: int = 250,
         task_type: str = "left_right_fist",
@@ -41,7 +41,7 @@ class EEGMMIDataset(Dataset):
         super().__init__()
         self.sr = sr
         self.config = config
-        self.root = root
+        self.root = root or config.datasets.raw_path
         self.folds = folds
         self.task_type = task_type
         self.pre_sec = float(pre_sec)
@@ -79,13 +79,12 @@ class EEGMMIDataset(Dataset):
                 codes_file = f"MMI_eyes_fold{fold}.h5"
             else:
                 codes_file = f"MMI_{self.task_type}_fold{fold}_both.h5"
-            if not os.path.exists(self.codes_path + codes_file):
+            if not os.path.exists(os.path.join(self.codes_path, codes_file)):
                 self.preprocess(
-                    codes_path=self.codes_path + codes_file,
-                    codec_path=self.config.common.codec_path,
+                    codes_path=os.path.join(self.codes_path, codes_file),
                     subjects=self.subjects[fold::5],  # 5-fold
                 )
-            with h5py.File(self.codes_path + codes_file, "r") as h5_file:
+            with h5py.File(os.path.join(self.codes_path, codes_file), "r") as h5_file:
                 all_data.append(h5_file["eeg_input"][:])
                 all_labels.append(h5_file["eeg_label"][:])
                 all_names.append(h5_file["eeg_subject"][:])
@@ -95,39 +94,9 @@ class EEGMMIDataset(Dataset):
         self.names = np.concatenate(all_names, axis=0)
         self.names = np.array([s.decode("utf-8") for s in self.names])
 
-    def preprocess(self, codes_path, codec_path, subjects):
+    def preprocess(self, codes_path, subjects):
         print(f"Preprocessing MMI dataset for task: {self.task_type}")
-        # Initialize codec model
-        model = BioCodecModel._get_optimized_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-
-        # Load codec state dict
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        if "model_state_dict" in checkpoint:
-            state_dict = checkpoint["model_state_dict"]
-        elif "state_dict" in checkpoint:
-            state_dict = checkpoint["state_dict"]
-        else:
-            state_dict = checkpoint
-
-        # Handle _orig_mod prefix from torch.compile()
-        if any(key.startswith("_orig_mod.") for key in state_dict.keys()):
-            state_dict = {
-                key.replace("_orig_mod.", ""): value
-                for key, value in state_dict.items()
-            }
-
-        model.load_state_dict(state_dict)
-        model = model.cuda()
-        model.eval()
+        model = load_codec(self.config)
 
         codes_data = []
         proc_labels = []
@@ -176,7 +145,6 @@ class EEGMMIDataset(Dataset):
                         task_events.append([event[0], 0, event_name])
 
                 X = raw.get_data()  # shape: [n_channels, n_samples]
-                n_channels = X.shape[0]
                 pre_samp = int(round(self.pre_sec * self.sr))
                 post_samp = int(round(self.post_sec * self.sr))
 

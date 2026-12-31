@@ -1,9 +1,9 @@
 import numpy as np, torch
-import hydra, mne, os, h5py, pickle
+import hydra, os, h5py, pickle
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class NinaproDataset(Dataset):
@@ -13,7 +13,7 @@ class NinaproDataset(Dataset):
 
     def __init__(
         self,
-        root: str = "/PATH/TO/Ninapro_",
+        root: str = None,
         config: dict = None,
         sr: int = 1000,
         task_type: str = "DB2",  # DB2, DB3, or DB5
@@ -26,23 +26,25 @@ class NinaproDataset(Dataset):
         self.normalize = normalize
         self.transform = transform
         self.config = config
-        self.root = root + task_type + "/"
+        self.root = os.path.join(
+            root or config.datasets.raw_path, f"Ninapro_{task_type}"
+        )
         self.sr = sr
 
-        self.codes_path = self.config.datasets.codes_path + task_type[-1] + "/"
+        self.codes_path = os.path.join(self.config.datasets.codes_path, task_type[-1])
+        os.makedirs(self.codes_path, exist_ok=True)
 
         all_data, all_labels = [], []
         for this_fold in folds:
             codes_file = f"Ninapro{self.task_type}_{this_fold}.h5"
-            if not os.path.exists(self.codes_path + codes_file):
+            if not os.path.exists(os.path.join(self.codes_path, codes_file)):
                 self.preprocess(
-                    codes_path=self.codes_path + codes_file,
-                    codec_path=self.config.common.codec_path,
+                    codes_path=os.path.join(self.codes_path, codes_file),
                     testfold=this_fold + 1,
                 )
 
             # Load pre-processed data
-            self.h5_file = h5py.File(self.codes_path + codes_file, "r")
+            self.h5_file = h5py.File(os.path.join(self.codes_path, codes_file), "r")
             all_data.extend(self.h5_file["emg_input"][:])
             all_labels.extend(self.h5_file["emg_label"][:])
             self.h5_file.close()
@@ -50,41 +52,11 @@ class NinaproDataset(Dataset):
         self.data = np.stack(all_data, axis=0)
         self.labels = np.array(all_labels)
 
-    def preprocess(self, codes_path, codec_path, testfold):
+    def preprocess(self, codes_path, testfold):
         print(f"Preprocessing task: {self.task_type}, fold {testfold - 1}")
         proc_path = os.path.join(self.root, f"testfold_{testfold}.pkl")
 
-        # Initialize codec model
-        model = BioCodecModel._get_emg_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-
-        # Load codec state dict
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        if "model_state_dict" in checkpoint:
-            state_dict = checkpoint["model_state_dict"]
-        elif "state_dict" in checkpoint:
-            state_dict = checkpoint["state_dict"]
-        else:
-            state_dict = checkpoint
-
-        # Handle _orig_mod prefix from torch.compile()
-        if any(key.startswith("_orig_mod.") for key in state_dict.keys()):
-            state_dict = {
-                key.replace("_orig_mod.", ""): value
-                for key, value in state_dict.items()
-            }
-
-        model.load_state_dict(state_dict)
-        model = model.cuda()
-        model.eval()
+        model = load_codec(self.config, is_emg=True)
 
         codes_data, proc_labels = [], []
         with open(proc_path, "rb") as f:

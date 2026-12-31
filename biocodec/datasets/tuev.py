@@ -3,7 +3,7 @@ import numpy as np, hydra
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 
 
 class TUEVDataset(Dataset):
@@ -34,7 +34,6 @@ class TUEVDataset(Dataset):
             self.preprocess(
                 proc_path=self.proc_path,
                 codes_path=self.codes_path,
-                codec_path=self.config.common.codec_path,
             )
         with h5py.File(self.codes_path, "r") as h5_file:
             all_data = h5_file["eeg_input"][:]
@@ -56,27 +55,10 @@ class TUEVDataset(Dataset):
             self.data = all_data
             self.labels = all_labels.astype(np.int64)
 
-    def preprocess(self, proc_path, codes_path, codec_path, bs=256):
-        # initialize the codec
-        model = BioCodecModel._get_optimized_model(
-            sample_rate=self.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-        model = torch.compile(model, dynamic=True)
-        # load state dict from codec path
-        checkpoint = torch.load(codec_path, map_location="cuda")
-        model.load_state_dict(checkpoint["model_state_dict"])
-        model = model.cuda()
-        model.eval()
+    def preprocess(self, proc_path, codes_path, bs=256):
+        model = torch.compile(load_codec(self.config), dynamic=True)
 
         # load segmented EEG data
-        proc_h5_file = h5py.File(proc_path, "r")
         with h5py.File(proc_path, "r") as proc_h5_file:
             proc_data = proc_h5_file["eeg_input"][:]
             proc_labels = proc_h5_file["eeg_label"][:]
