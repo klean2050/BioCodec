@@ -5,7 +5,6 @@
 <h3>Neural Codecs as Biosignal Tokenizers</h3>
 
 [![arXiv](https://img.shields.io/badge/arXiv-2510.09095-b31b1b)](https://arxiv.org/abs/2510.09095)
-[![Paper](https://img.shields.io/badge/Paper-PDF-b31b1b)](https://arxiv.org/pdf/2510.09095)
 [![Weights](https://img.shields.io/badge/Hugging%20Face-Weights-f59e0b)](https://huggingface.co/braindecode/biocodec-pretrained)
 [![License](https://img.shields.io/badge/License-MIT-3b82f6)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
