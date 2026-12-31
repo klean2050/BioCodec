@@ -36,7 +36,7 @@ class TUABDataset(Dataset):
                 proc_path=self.proc_path,
                 codes_path=self.codes_path,
             )
-            
+
         self.h5_file = h5py.File(self.codes_path, "r")
         try:
             self.data = self.h5_file["eeg_input"]
@@ -83,7 +83,7 @@ class TUABDataset(Dataset):
             h5_file.create_dataset("eeg_input", data=codes_data)
             h5_file.create_dataset("eeg_label", data=proc_labels)
             h5_file.create_dataset("eeg_name", data=proc_names)
-            
+
     def __len__(self):
         return len(self.data)
 

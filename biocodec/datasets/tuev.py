@@ -85,7 +85,7 @@ class TUEVDataset(Dataset):
                 signal[ch] = bandpass_filter(
                     signal[ch], 0.5, 40, self.sample_rate, order=5
                 )
-            
+
             # normalize each channel
             mean = np.mean(signal, axis=1, keepdims=True)
             std = np.std(signal, axis=1, keepdims=True)
@@ -144,12 +144,12 @@ def main(config):
         transform=None,
     )
     print("Dataset length:", len(dataset))
-    
+
     eeg_in, label, name = dataset[10]
     print(eeg_in.shape, label, name)
     print(eeg_in[7, ::5])
 
+
 if __name__ == "__main__":
     os.environ["CUDA_VISIBLE_DEVICES"] = "0"
     main()
-

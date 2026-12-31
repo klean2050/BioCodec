@@ -140,7 +140,7 @@ class EEGMMIDataset(Dataset):
 
                     if self.task_type == "eyes_open_closed":
                         event_name = "T1" if run_id == "R01" else "T2"
-                    
+
                     if event_name in ["T1", "T2"]:
                         task_events.append([event[0], 0, event_name])
 
@@ -165,8 +165,8 @@ class EEGMMIDataset(Dataset):
 
                     if self.normalize:
                         # Z-score normalization using pre-stimulus
-                        mu = seg[:, :self.sr // 2].mean(dim=1, keepdim=True)
-                        sd = seg[:, :self.sr // 2].std(dim=1, keepdim=True)
+                        mu = seg[:, : self.sr // 2].mean(dim=1, keepdim=True)
+                        sd = seg[:, : self.sr // 2].std(dim=1, keepdim=True)
                         seg = (seg - mu) / (sd + 1e-8)
 
                     # Extract codes using codec model
@@ -177,14 +177,16 @@ class EEGMMIDataset(Dataset):
                         codes = torch.cat([c for c, _ in enc_frames], dim=-1)
                         # Permute to [C, T, n_q] for consistency
                         codes_data.append(codes.permute(0, 2, 1).cpu())
-                    
+
                     # Assign labels based on task type and event
                     if self.task_type == "left_right_fist":
                         label = 0 if event_type == "T1" else 1  # T1=left, T2=right
                     elif self.task_type == "fists_feet":
                         label = 0 if event_type == "T1" else 1  # T1=fists, T2=feet
                     elif self.task_type == "eyes_open_closed":
-                        label = 0 if event_type == "T1" else 1  # T1=eyes open, T2=eyes closed
+                        label = (
+                            0 if event_type == "T1" else 1
+                        )  # T1=eyes open, T2=eyes closed
                     elif self.task_type == "four-class":
                         label = (
                             0
@@ -214,7 +216,7 @@ class EEGMMIDataset(Dataset):
             h5_file.create_dataset("eeg_input", data=codes_data)
             h5_file.create_dataset("eeg_label", data=proc_labels)
             h5_file.create_dataset("eeg_subject", data=proc_names)
-            
+
         print(f"Saved preprocessed data to {codes_path}")
 
     def __len__(self):
@@ -239,13 +241,12 @@ def main(config):
         sr=250,
     )
     print("Dataset length:", len(dataset))
-    
+
     eeg_in, label, subject = dataset[0]
     print(f"Sample shape: {eeg_in.shape}, Label: {label}, Subject: {subject}")
     print(f"Channel 17 data: {eeg_in[17][:10]}")  # First 10 samples of ch 17
-    
+
 
 if __name__ == "__main__":
     os.environ["CUDA_VISIBLE_DEVICES"] = "0"
     main()
-

@@ -86,7 +86,7 @@ class WarmupPolyLrScheduler(WarmupLrScheduler):
     def get_main_ratio(self):
         real_iter = self.last_epoch - self.warmup_iter
         real_max_iter = self.max_iter - self.warmup_iter
-        
+
         alpha = real_iter / real_max_iter
         return (1 - alpha) ** self.power
 
@@ -136,9 +136,7 @@ class WarmupCosineLrScheduler(WarmupLrScheduler):
         t = max(self.last_epoch - self.warmup_iter, 0)
         return (
             self.eta_ratio
-            + (1 - self.eta_ratio)
-            * (1 + math.cos(math.pi * t / real_max_iter))
-            / 2
+            + (1 - self.eta_ratio) * (1 + math.cos(math.pi * t / real_max_iter)) / 2
         )
 
 

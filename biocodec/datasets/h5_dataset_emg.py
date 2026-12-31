@@ -61,5 +61,3 @@ class HDF5EMG(Dataset):
         if self.h5_files is not None:
             for h5_file in self.h5_files:
                 h5_file.close()
-
-

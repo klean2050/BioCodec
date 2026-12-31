@@ -109,6 +109,7 @@ class NinaproDataset(Dataset):
 
         return emg, self.labels[idx], "None"
 
+
 @hydra.main(config_path="../configs", config_name="ft_config", version_base=None)
 def main(config):
     torch.backends.cudnn.enabled = False

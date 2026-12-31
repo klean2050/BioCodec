@@ -12,13 +12,13 @@ class HDF5EEG(Dataset):
             self.fixed_len = self.fixed_len // 5
             self.n_splits = int(max(1, self.fixed_len // 1e6))
             self.datapaths = [
-                os.path.join(config.datasets.test_path, f"split_{19-i}.h5")
+                os.path.join(config.datasets.test_path, f"split_{19 - i}.h5")
                 for i in range(self.n_splits)
             ]
         elif mode == "train":
             self.n_splits = int(max(1, self.fixed_len // 1e6))
             self.datapaths = [
-                os.path.join(config.datasets.train_path, f"split_{8+i}.h5")
+                os.path.join(config.datasets.train_path, f"split_{8 + i}.h5")
                 for i in range(self.n_splits)
             ]
         else:

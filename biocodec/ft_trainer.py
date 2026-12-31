@@ -133,15 +133,19 @@ def test_one_epoch(epoch, model, criterion, testloader, is_test=False):
 
     # Metrics over the whole dataset
     n_classes = logits.size(1)
-    metrics = {
-        "roc_auc": roc_auc_score(all_labels, all_logits, multi_class="ovr"),
-        "pr_auc": average_precision_score(all_labels, all_logits, average="macro"),
-        "balanced_accuracy": balanced_accuracy_score(all_labels, all_preds),
-    } if n_classes == 2 else {
-        "cohen's_kappa": cohen_kappa_score(all_labels, all_preds),
-        "weighted_f1": f1_score(all_labels, all_preds, average="weighted"),
-        "balanced_accuracy": balanced_accuracy_score(all_labels, all_preds),
-    }
+    metrics = (
+        {
+            "roc_auc": roc_auc_score(all_labels, all_logits, multi_class="ovr"),
+            "pr_auc": average_precision_score(all_labels, all_logits, average="macro"),
+            "balanced_accuracy": balanced_accuracy_score(all_labels, all_preds),
+        }
+        if n_classes == 2
+        else {
+            "cohen's_kappa": cohen_kappa_score(all_labels, all_preds),
+            "weighted_f1": f1_score(all_labels, all_preds, average="weighted"),
+            "balanced_accuracy": balanced_accuracy_score(all_labels, all_preds),
+        }
+    )
 
     # Logging
     name = "Test" if is_test else "Valid"
@@ -257,7 +261,7 @@ def perform_training(config):
             splits=config.datasets.test_folds,
             sr=config.model.sample_rate,
         )
-        
+
     elif config.datasets.name == "MMI":
         this_task = "eyes_open_closed"
         trainset = EEGMMIDataset(

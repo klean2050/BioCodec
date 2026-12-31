@@ -10,6 +10,7 @@ class MCSDataset(Dataset):
     """
     MCS EMG Dataset from EMGBench
     """
+
     FOLD_MAPPING = {
         0: "[1 2 3 4 5 6 7]",
         1: "[8 9 10 11 12 13 14]",
@@ -53,7 +54,7 @@ class MCSDataset(Dataset):
 
         self.data = np.stack(all_data, axis=0)
         self.labels = np.array(all_labels)
-        
+
         # discard all samples with label > 6
         valid_indices = np.where(self.labels < 7)[0]
         self.data = self.data[valid_indices]
@@ -115,6 +116,7 @@ class MCSDataset(Dataset):
             emg = self.transform(emg)
 
         return emg, self.labels[idx], "None"
+
 
 @hydra.main(config_path="../configs", config_name="ft_config", version_base=None)
 def main(config):

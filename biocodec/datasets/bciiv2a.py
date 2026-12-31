@@ -84,11 +84,7 @@ class BCI2aDataset(Dataset):
 
         # load EEG data
         gdf_files = sorted(
-            [
-                f
-                for f in os.listdir(self.root)
-                if f.endswith(".gdf") and f[3] == mode
-            ]
+            [f for f in os.listdir(self.root) if f.endswith(".gdf") and f[3] == mode]
         )
 
         codes_data = []
@@ -196,7 +192,7 @@ def main(config):
     torch.backends.cudnn.enabled = False
     dataset = BCI2aDataset(config=config)
     print("Dataset length:", len(dataset))
-    
+
     eeg_in, label, name = dataset[0]
     print(eeg_in.shape, label, name)
     print(eeg_in[17])  # print the 18th channel

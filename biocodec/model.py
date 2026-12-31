@@ -278,10 +278,10 @@ if __name__ == "__main__":
 
     emg_electrode = torch.randn(16, 1, 1000 * 5)
     print("Sample input shape:", emg_electrode.shape)
-    
+
     codes = model.encode(emg_electrode)
     codes = torch.stack([c[0] for c in codes], dim=0)
     print("Quantized embedding shape:", codes[0].shape)
-    
+
     output = model(emg_electrode)
     print("Reconstructed shape:", output.shape)

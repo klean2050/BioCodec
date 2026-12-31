@@ -5,6 +5,7 @@ from torch.utils.data import Dataset
 from typing import List, Tuple, Optional
 
 import warnings
+
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 from biocodec.model import load_codec
@@ -15,13 +16,13 @@ class N400Dataset(Dataset):
     N400 EEG Dataset for semantic processing research.
     Responses to congruent and incongruent word pairs.
     """
-    
+
     # Channel selection based on FESDE
     EEG_CHANNELS = (
-        [f'A{i}' for i in range(1, 33)] + \
-        [f'B{i}' for i in range(1, 33)] + \
-        [f'C{i}' for i in range(1, 33)] + \
-        [f'D{i}' for i in range(1, 33)]
+        [f"A{i}" for i in range(1, 33)]
+        + [f"B{i}" for i in range(1, 33)]
+        + [f"C{i}" for i in range(1, 33)]
+        + [f"D{i}" for i in range(1, 33)]
     )
 
     def __init__(
@@ -41,11 +42,11 @@ class N400Dataset(Dataset):
         self.normalize = normalize
         self.transform = transform
         self.sr = sr
-        
+
         self.subjects = subjects or list(range(1, 25))
         self.channels = channels or self.EEG_CHANNELS
         self.folds = None if subjects else folds
-        
+
         # Setup codes path and preprocess if needed
         self.codes_path = self.config.datasets.codes_path
         os.makedirs(self.codes_path, exist_ok=True)
@@ -55,10 +56,7 @@ class N400Dataset(Dataset):
             codes_file = "N400_24.h5"
             codes_filepath = os.path.join(self.codes_path, codes_file)
             if not os.path.exists(codes_filepath):
-                self.preprocess(
-                    codes_path=codes_filepath,
-                    subjects=list(range(1, 25))
-                )
+                self.preprocess(codes_path=codes_filepath, subjects=list(range(1, 25)))
             # select the subjects to keep
             data = self._load_preprocessed(codes_filepath, subjects=self.subjects)
             self.eeg, self.aud, self.names = data
@@ -70,19 +68,16 @@ class N400Dataset(Dataset):
                 codes_filepath = os.path.join(self.codes_path, codes_file)
                 these_subjects = [s for s in list(range(1, 25)) if (s - 1) % 4 == fold]
                 if not os.path.exists(codes_filepath):
-                    self.preprocess(
-                        codes_path=codes_filepath,
-                        subjects=these_subjects
-                    )
+                    self.preprocess(codes_path=codes_filepath, subjects=these_subjects)
                 data = self._load_preprocessed(codes_filepath, subjects=these_subjects)
                 self.eeg.append(data[0])
                 self.aud.append(data[1])
                 self.names.append(data[2])
-                
+
             self.eeg = np.concatenate(self.eeg, axis=0)
             self.aud = np.concatenate(self.aud, axis=0)
             self.names = np.concatenate(self.names, axis=0)
-        
+
         print(f"Loaded {len(self.eeg)} samples from {len(set(self.names))} subjects.")
 
     def preprocess(self, codes_path: str, subjects: List[int]):
@@ -91,7 +86,7 @@ class N400Dataset(Dataset):
         all_codes = []
         all_stims = []
         all_names = []
-        
+
         # Process each subject
         for sub_num in tqdm(subjects, desc="Processing subjects"):
             sub_id = f"sub-{sub_num:02d}"
@@ -106,18 +101,18 @@ class N400Dataset(Dataset):
         padded_codes = []
         for code in all_codes:
             pad_width = max_len - code.shape[1]
-            pad = - np.ones((code.shape[0], pad_width, code.shape[2]))
+            pad = -np.ones((code.shape[0], pad_width, code.shape[2]))
             padded_codes.append(np.concatenate([code, pad], axis=1))
 
         all_codes = np.stack(padded_codes, axis=0)
-        all_stims = np.array(all_stims, dtype='S60')
-        all_names = np.array(all_names, dtype='S10')
-        
+        all_stims = np.array(all_stims, dtype="S60")
+        all_names = np.array(all_names, dtype="S10")
+
         # Save to HDF5
-        with h5py.File(codes_path, 'w') as h5_file:
-            h5_file.create_dataset('eeg_input', data=all_codes)
-            h5_file.create_dataset('eeg_stimuli', data=all_stims)
-            h5_file.create_dataset('eeg_names', data=all_names)
+        with h5py.File(codes_path, "w") as h5_file:
+            h5_file.create_dataset("eeg_input", data=all_codes)
+            h5_file.create_dataset("eeg_stimuli", data=all_stims)
+            h5_file.create_dataset("eeg_names", data=all_names)
 
         print(f"Data shape: {all_codes.shape}, {all_stims.shape}")
         print(f"Saved preprocessed data to {codes_path}")
@@ -145,16 +140,20 @@ class N400Dataset(Dataset):
 
     def _process_raw_data(self, sub_id: str, model):
         """Process raw BDF data"""
-        bdf_file = os.path.join(self.root, sub_id, "eeg", f"{sub_id}_task-N400Stimset_eeg.bdf")
+        bdf_file = os.path.join(
+            self.root, sub_id, "eeg", f"{sub_id}_task-N400Stimset_eeg.bdf"
+        )
         if not os.path.exists(bdf_file):
             print(f"BDF file not found: {bdf_file}")
             return [], [], []
-            
+
         # Load and filter raw EEG data
         raw = mne.io.read_raw_bdf(bdf_file, preload=True, verbose=False)
         eeg_channels = [ch for ch in self.channels if ch in raw.ch_names]
         raw.pick_channels(eeg_channels, verbose=False)
-        raw.filter(l_freq=0.1, h_freq=45, picks="eeg", fir_design='firwin', verbose=False)
+        raw.filter(
+            l_freq=0.1, h_freq=45, picks="eeg", fir_design="firwin", verbose=False
+        )
 
         # Eye Blink Correction
         ica = mne.preprocessing.ICA(n_components=20, random_state=97, max_iter=800)
@@ -168,15 +167,17 @@ class N400Dataset(Dataset):
         raw = raw.apply_function(correction, channel_wise=False, picks="eeg")
 
         # Resample if needed
-        if raw.info['sfreq'] != self.sr:
+        if raw.info["sfreq"] != self.sr:
             raw.resample(self.sr, verbose=False)
 
         # Finally get the data
         eeg_data = raw.get_data()
 
         # Load events file
-        events_file = os.path.join(self.root, sub_id, "eeg", f"{sub_id}_task-N400Stimset_events.tsv")
-        events_data = pd.read_csv(events_file, sep='\t')
+        events_file = os.path.join(
+            self.root, sub_id, "eeg", f"{sub_id}_task-N400Stimset_events.tsv"
+        )
+        events_data = pd.read_csv(events_file, sep="\t")
 
         # Avoid NaN onsets/durations
         events_data = events_data[
@@ -190,7 +191,7 @@ class N400Dataset(Dataset):
         co_samples, co_stims = self._epoch_data(eeg_data, sub_id, congruent_events)
         ic_samples, ic_stims = self._epoch_data(eeg_data, sub_id, incongruent_events)
 
-        codes_data, names, stimuli  = [], [], []
+        codes_data, names, stimuli = [], [], []
         for epoch, stim_key in zip(co_samples + ic_samples, co_stims + ic_stims):
             # Extract codes
             with torch.no_grad():
@@ -206,19 +207,17 @@ class N400Dataset(Dataset):
         return codes_data, stimuli, names
 
     def _load_preprocessed(
-        self,
-        codes_filepath: str,
-        subjects: List[int] = None
+        self, codes_filepath: str, subjects: List[int] = None
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Load preprocessed data from HDF5 file
         """
-        with h5py.File(codes_filepath, 'r') as h5_file:
-            this_eeg = h5_file['eeg_input'][:]
-            this_aud = h5_file['eeg_stimuli'][:]
-            this_names = h5_file['eeg_names'][:]
+        with h5py.File(codes_filepath, "r") as h5_file:
+            this_eeg = h5_file["eeg_input"][:]
+            this_aud = h5_file["eeg_stimuli"][:]
+            this_names = h5_file["eeg_names"][:]
         # Decode string arrays
-        this_names = np.array([s.decode('utf-8') for s in this_names])
+        this_names = np.array([s.decode("utf-8") for s in this_names])
 
         # keep only the selected subjects
         mask = np.isin(this_names, [f"sub-{sub:02d}" for sub in subjects])
@@ -232,7 +231,7 @@ class N400Dataset(Dataset):
         if self.transform:
             eeg = self.transform(eeg)
 
-        aud = self.aud[idx].decode('utf-8')
+        aud = self.aud[idx].decode("utf-8")
         return eeg.long(), aud, self.names[idx]
 
 
@@ -250,7 +249,7 @@ def main(config):
     eeg_data, stim_key, subject = dataset[0]
     print(f"Sample shape: {eeg_data.shape}")
     print(f"Stimulus: {stim_key}, Subject: {subject}")
-    
+
 
 if __name__ == "__main__":
     os.environ["CUDA_VISIBLE_DEVICES"] = "0"

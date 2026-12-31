@@ -5,9 +5,11 @@ from tqdm import tqdm
 from typing import List
 
 from biocodec.model import load_codec
+
 mne.set_log_level("ERROR")
 
 import warnings
+
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 
@@ -16,38 +18,39 @@ class SleepEDFDataset(Dataset):
     Sleep-EDF dataset for sleep stage classification.
     30-second sleep stage annotations (W, N1, N2, N3, REM)
     """
+
     SLEEP_STAGES = {
-        'Sleep stage W': 0,    # Wake
-        'Sleep stage 1': 1,    # N1
-        'Sleep stage 2': 2,    # N2  
-        'Sleep stage 3': 3,    # N3 (deep sleep)
-        'Sleep stage 4': 3,    # N3 (treat as same as stage 3)
-        'Sleep stage R': 4,    # REM
-        'Sleep stage ?': -1,   # Unknown/artifact
-        'Movement time': -1,   # Movement artifact
+        "Sleep stage W": 0,  # Wake
+        "Sleep stage 1": 1,  # N1
+        "Sleep stage 2": 2,  # N2
+        "Sleep stage 3": 3,  # N3 (deep sleep)
+        "Sleep stage 4": 3,  # N3 (treat as same as stage 3)
+        "Sleep stage R": 4,  # REM
+        "Sleep stage ?": -1,  # Unknown/artifact
+        "Movement time": -1,  # Movement artifact
     }
-    
+
     @staticmethod
     def get_subject_splits(root):
         """
         Returns 5 subject lists for cross-validation.
         """
         np.random.seed(42)
-        
+
         # Get cassette subjects
         cassette_dir = os.path.join(root, "sleep-cassette")
         files = [f for f in os.listdir(cassette_dir) if f.endswith("-PSG.edf")]
         files = sorted(files)
         cassette_subjects = [f.replace("-PSG.edf", "")[:-3] for f in files]
         cassette_sessions = [f.replace("-PSG.edf", "") for f in files]
-            
+
         # Get telemetry subjects
         telemetry_dir = os.path.join(root, "sleep-telemetry")
         files = [f for f in os.listdir(telemetry_dir) if f.endswith("-PSG.edf")]
         files = sorted(files)
         telemetry_subjects = [f.replace("-PSG.edf", "")[:-3] for f in files]
         telemetry_sessions = [f.replace("-PSG.edf", "") for f in files]
-        
+
         all_subjects = list(set(cassette_subjects + telemetry_subjects))
         all_subjects = np.random.permutation(sorted(all_subjects)).tolist()
         val_size = len(all_subjects) // 5
@@ -55,13 +58,14 @@ class SleepEDFDataset(Dataset):
         splits = []
         for i in range(5):
             if i == 4:
-                fold_subjects = all_subjects[i*val_size:]
+                fold_subjects = all_subjects[i * val_size :]
             else:
-                fold_subjects = all_subjects[i*val_size:(i+1)*val_size]
+                fold_subjects = all_subjects[i * val_size : (i + 1) * val_size]
 
             # find all the files for these subjects
             fold_sessions = [
-                s for s in cassette_sessions + telemetry_sessions
+                s
+                for s in cassette_sessions + telemetry_sessions
                 if any(s.startswith(sub) for sub in fold_subjects)
             ]
             splits.append(fold_sessions)
@@ -87,7 +91,7 @@ class SleepEDFDataset(Dataset):
         self.normalize = normalize
         self.transform = transform
         self.splits = splits
-        self.channels = ['EEG Fpz-Cz', 'EEG Pz-Oz'] if channels is None else channels
+        self.channels = ["EEG Fpz-Cz", "EEG Pz-Oz"] if channels is None else channels
 
         all_splits = self.get_subject_splits(self.root)
 
@@ -122,41 +126,47 @@ class SleepEDFDataset(Dataset):
         """Find PSG and hypnogram files for specified subjects"""
         cassette_dir = os.path.join(self.root, "sleep-cassette")
         telemetry_dir = os.path.join(self.root, "sleep-telemetry")
-        
+
         edf_files = []
         annotation_files = []
-        
+
         for base_dir in [cassette_dir, telemetry_dir]:
             # Find all PSG files first
-            psg_pattern = os.path.join(base_dir, "*0-PSG.edf")            
+            psg_pattern = os.path.join(base_dir, "*0-PSG.edf")
             for psg_file in glob.glob(psg_pattern):
                 # Extract base name
                 psg_basename = os.path.basename(psg_file)
                 base_name = psg_basename.replace("0-PSG.edf", "")
-                
+
                 # Check if this file belongs to any of our target subjects
                 subject_match = False
                 for subject in subjects:
                     if psg_basename.startswith(subject):
                         subject_match = True
                         break
-                
+
                 if subject_match:
                     # Find corresponding hypnogram file with any suffix
-                    hypno_pattern = os.path.join(base_dir, f"{base_name}*-Hypnogram.edf")
+                    hypno_pattern = os.path.join(
+                        base_dir, f"{base_name}*-Hypnogram.edf"
+                    )
                     hypno_files = glob.glob(hypno_pattern)
-                    if hypno_files and os.path.exists(psg_file) and os.path.exists(hypno_files[0]):
+                    if (
+                        hypno_files
+                        and os.path.exists(psg_file)
+                        and os.path.exists(hypno_files[0])
+                    ):
                         edf_files.append(psg_file)
                         annotation_files.append(hypno_files[0])
-            
+
         return edf_files, annotation_files
 
     def preprocess(self, codes_path, subjects):
         model = load_codec(self.config)
-        
+
         # Find files for target subjects
         edf_files, annotation_files = self._find_files(subjects)
-        
+
         proc_data = []
         proc_labels = []
         proc_names = []
@@ -169,19 +179,19 @@ class SleepEDFDataset(Dataset):
             # Preprocess PSG data
             raw = mne.io.read_raw_edf(edf_file, preload=True, verbose=False)
             raw.pick([ch for ch in self.channels if ch in raw.ch_names])
-            raw.filter(l_freq=0.5, h_freq=40, picks='eeg')
+            raw.filter(l_freq=0.5, h_freq=40, picks="eeg")
 
             # resample if needed
-            if raw.info['sfreq'] != self.sr:
+            if raw.info["sfreq"] != self.sr:
                 raw.resample(self.sr, npad="auto", method="polyphase")
-            
+
             # Load annotations
             ann = mne.read_annotations(ann_file)
             raw.set_annotations(ann)
             onsets = (ann.onset * self.sr).astype(int)
             durations = (ann.duration * self.sr).astype(int)
             descriptions = ann.description
-            
+
             # extract 30s epochs from annotations
             for onset, dur, desc in zip(onsets, durations, descriptions):
                 if dur >= 3e6:  # very long annotations
@@ -192,7 +202,10 @@ class SleepEDFDataset(Dataset):
                 n_epochs = int(dur / (30 * self.sr))
                 if desc in self.SLEEP_STAGES and self.SLEEP_STAGES[desc] != -1:
                     epochs_data = [
-                        raw.get_data(start=onset + i * 30 * self.sr, stop=onset + (i + 1) * 30 * self.sr)
+                        raw.get_data(
+                            start=onset + i * 30 * self.sr,
+                            stop=onset + (i + 1) * 30 * self.sr,
+                        )
                         for i in range(n_epochs)
                     ]
                     if epochs_data[-1].shape[1] < 30 * self.sr:
@@ -207,27 +220,27 @@ class SleepEDFDataset(Dataset):
                     subject_id = os.path.basename(edf_file)
                     subject_id = subject_id.split("E0")[0].split("J0")[0]
                     proc_names.extend([subject_id] * n_epochs)
-            
+
         proc_data = np.array(proc_data)
         proc_labels = np.array(proc_labels)
         proc_names = np.array(proc_names).astype("S10")
 
         # proc_data is shape [N, C, T]  (N = number of 30s epochs)
-        proc_tensor = torch.tensor(proc_data, dtype=torch.float32)   # (N, C, T)
+        proc_tensor = torch.tensor(proc_data, dtype=torch.float32)  # (N, C, T)
         if self.normalize:
             mu = proc_tensor.mean(dim=2, keepdim=True)
             sd = proc_tensor.std(dim=2, keepdim=True)
             proc_tensor = (proc_tensor - mu) / (sd + 1e-8)
 
         chunks = proc_tensor.split(self.sr * 5, dim=2)
-        chunks = torch.stack(chunks, dim=1)       # (N, 6, C, 1250)
+        chunks = torch.stack(chunks, dim=1)  # (N, 6, C, 1250)
         chunks = chunks.reshape(-1, self.sr * 5)  # (N*6, 1250)
 
         codes_data = []
         for i in range(0, chunks.shape[0], 1024):
             with torch.no_grad():
                 # Model expects (B, 1, T) → add channel dim
-                inp = chunks[i:i+1024].unsqueeze(1)   # (B, 1, 1024)
+                inp = chunks[i : i + 1024].unsqueeze(1)  # (B, 1, 1024)
                 enc_frames = model.encode(inp.cuda())
 
             # Concatenate codebook outputs
@@ -236,7 +249,7 @@ class SleepEDFDataset(Dataset):
             codes = codes.view(-1, 2, codes.shape[1], codes.shape[2])
             # Permute to (B, C, T', n_q)
             codes_data.append(codes.permute(0, 1, 3, 2).cpu())
-        
+
         # Stack and convert to numpy
         codes_data = torch.cat(codes_data, dim=0).cpu().numpy()
 

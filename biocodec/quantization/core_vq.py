@@ -134,7 +134,7 @@ class EuclideanCodebook(nn.Module):
         embed, cluster_size = kmeans(data, self.codebook_size, self.kmeans_iters)
         # L2-normalize the initialized centroids
         embed = F.normalize(embed, p=2, dim=1)
-        
+
         self.embed.data.copy_(embed)
         self.embed_avg.data.copy_(embed.clone())
         self.cluster_size.data.copy_(cluster_size)
@@ -164,7 +164,6 @@ class EuclideanCodebook(nn.Module):
         modified_codebook = torch.where(mask[..., None], rv, self.embed)
         # Update the codebook
         self.embed.data.copy_(modified_codebook)
-
 
     def expire_codes_(self, batch_samples):
         """
@@ -206,7 +205,7 @@ class EuclideanCodebook(nn.Module):
         # L2-normalize inputs and codebook
         x = F.normalize(x, p=2, dim=1)
         codebook = F.normalize(self.embed, p=2, dim=1)  # [codebook_size, dim]
-    
+
         # Compute cosine similarity [N, codebook_size]
         sim = x @ codebook.t()
         return sim.max(dim=-1).indices

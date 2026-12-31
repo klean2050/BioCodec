@@ -22,9 +22,9 @@ def aggregate_fixed_length(
     into fixed-length segments (e.g., 10, 12, or 60 s).
     Returns arrays of aggregated probas and labels.
     """
-    assert (
-        agg_len_sec % win_len_sec == 0
-    ), "agg_len_sec must be multiple of window length"
+    assert agg_len_sec % win_len_sec == 0, (
+        "agg_len_sec must be multiple of window length"
+    )
     k = agg_len_sec // win_len_sec
     out_l, out_p, out_y, out_id = [], [], [], []
 
@@ -115,5 +115,3 @@ def evaluate(config, model, testloader):
 
     logger.info(" ".join([f"{k}: {v:.4f}" for k, v in metrics.items()]))
     return {**metrics}
-
-

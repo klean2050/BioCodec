@@ -143,7 +143,9 @@ def test_one_epoch(epoch, model, testloader, config):
     for test_sig, sr in progress_bar:
         signal_in = test_sig.cuda(non_blocking=True)  # [B, T]
         signal_out = model(signal_in.unsqueeze(1))  # [B, 1, T]
-        for k, l in total_loss(signal_in, signal_out.squeeze(1), sr=sr, is_emg=True).items():
+        for k, l in total_loss(
+            signal_in, signal_out.squeeze(1), sr=sr, is_emg=True
+        ).items():
             losses[k] += l.item() / len(testloader)
 
     if config.distributed.data_parallel and dist.get_rank() != 0:

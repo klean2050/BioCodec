@@ -12,35 +12,63 @@ class KaggleERN(Dataset):
     Kaggle Error-Related Negativity (ERN) Dataset - P300 Speller BCI Paradigm.
     Binary classification: 0 (incorrect feedback), 1 (correct feedback)
     """
-    
+
     @staticmethod
     def get_subject_splits(mode="train"):
         """
         Returns 4 subject lists for cross-validation.
         """
         if mode == "train":
-            all_subjects = ['S02', 'S06', 'S07', 'S11', 'S12', 'S13', 'S14', 'S16', 'S17', 'S18', 'S20', 'S21', 'S22', 'S23', 'S24', 'S26']
+            all_subjects = [
+                "S02",
+                "S06",
+                "S07",
+                "S11",
+                "S12",
+                "S13",
+                "S14",
+                "S16",
+                "S17",
+                "S18",
+                "S20",
+                "S21",
+                "S22",
+                "S23",
+                "S24",
+                "S26",
+            ]
         elif mode == "test":
-            all_subjects = ['S01', 'S03', 'S04', 'S05', 'S08', 'S09', 'S10', 'S15', 'S19', 'S25']
+            all_subjects = [
+                "S01",
+                "S03",
+                "S04",
+                "S05",
+                "S08",
+                "S09",
+                "S10",
+                "S15",
+                "S19",
+                "S25",
+            ]
             return [all_subjects]  # Single split for test set
 
         # Shuffle subjects for random splits
         np.random.seed(42)
         shuffled_subjects = np.random.permutation(all_subjects).tolist()
-        
+
         # Create 4 validation splits
         n_subjects = len(shuffled_subjects)
         val_size = n_subjects // 4
-        
+
         val_splits = []
         for i in range(4):
             val_start = i * val_size
             val_splits.append(
                 shuffled_subjects[val_start:]
                 if i == 3
-                else shuffled_subjects[val_start:val_start + val_size]
+                else shuffled_subjects[val_start : val_start + val_size]
             )
-        
+
         return val_splits
 
     def __init__(
@@ -65,7 +93,7 @@ class KaggleERN(Dataset):
         self.mode = mode
         self.transform = transform
         self.splits = [0] if mode == "test" else splits
-        
+
         all_splits = self.get_subject_splits(self.mode)
 
         self.data = []
@@ -94,85 +122,83 @@ class KaggleERN(Dataset):
 
     def load_data(self, data_path):
         file_list = glob.glob(os.path.join(data_path, "*.csv"))
-        return {
-            os.path.basename(file): pd.read_csv(file)
-            for file in tqdm(file_list)
-        }
+        return {os.path.basename(file): pd.read_csv(file) for file in tqdm(file_list)}
 
     def create_raw_objects(self, data, ch_locations, sr, mode_labels):
-        ch_names = list(ch_locations['Labels']) + ['EOG']
-        ch_types = ['eeg'] * 56 + ['eog']
+        ch_names = list(ch_locations["Labels"]) + ["EOG"]
+        ch_types = ["eeg"] * 56 + ["eog"]
 
         # Create montage
         montage = mne.channels.make_dig_montage(
             ch_pos=dict(
                 zip(
-                    ch_locations['Labels'],
+                    ch_locations["Labels"],
                     zip(
-                        ch_locations['Radius'] * np.cos(ch_locations['Phi']),
-                        ch_locations['Radius'] * np.sin(ch_locations['Phi']),
-                        np.zeros(len(ch_locations['Labels']))
-                    )
+                        ch_locations["Radius"] * np.cos(ch_locations["Phi"]),
+                        ch_locations["Radius"] * np.sin(ch_locations["Phi"]),
+                        np.zeros(len(ch_locations["Labels"])),
+                    ),
                 )
             ),
-            coord_frame='head'
+            coord_frame="head",
         )
-        
+
         raw_objects = []
         y_split = [x[:-6] for x in mode_labels["IdFeedBack"]]
         for file_name, df in tqdm(data.items()):
             eeg_data = df[ch_names[:-1]].to_numpy().T
-            eog_data = df['EOG'].to_numpy()[np.newaxis, :]
+            eog_data = df["EOG"].to_numpy()[np.newaxis, :]
             all_data = np.vstack([eeg_data, eog_data])
-            
+
             # Create info object
             info = mne.create_info(ch_names=ch_names, sfreq=sr, ch_types=ch_types)
             # Create raw object
             raw = mne.io.RawArray(all_data, info)
             raw.set_montage(montage)
             # Add annotations
-            feedback_indices = df[df['FeedBackEvent'] == 1].index
-            feedback_times = df.loc[feedback_indices, 'Time'].to_numpy()
+            feedback_indices = df[df["FeedBackEvent"] == 1].index
+            feedback_times = df.loc[feedback_indices, "Time"].to_numpy()
 
             y_idx = [index for index, x in enumerate(y_split) if x == file_name[5:-4]]
             descriptions = [mode_labels.loc[idx, "Prediction"] for idx in y_idx]
             annotations = mne.Annotations(
                 onset=feedback_times,
                 duration=[0] * len(feedback_times),
-                description=descriptions
+                description=descriptions,
             )
             raw.set_annotations(annotations)
             raw_objects.append(raw)
-        
+
         return raw_objects
 
     def preprocess_raw(self, raw, visualize=False):
         raw_processed = raw.copy()
-        raw_processed.filter(l_freq=1, h_freq=40, picks=['eeg', 'eog'])
-        raw_processed.notch_filter(freqs=50, picks=['eeg'])
+        raw_processed.filter(l_freq=1, h_freq=40, picks=["eeg", "eog"])
+        raw_processed.notch_filter(freqs=50, picks=["eeg"])
 
         ica = mne.preprocessing.ICA(n_components=20, random_state=42, max_iter=1000)
-        ica.fit(raw_processed, picks='eeg')
-        eog_indices, eog_scores = ica.find_bads_eog(raw_processed, ch_name='EOG')
+        ica.fit(raw_processed, picks="eeg")
+        eog_indices, eog_scores = ica.find_bads_eog(raw_processed, ch_name="EOG")
         ica.exclude = eog_indices
         ica.apply(raw_processed)
-        
+
         return raw_processed
 
     def extract_epochs(self, raw, tmin=-0.2, tmax=1.0):
         events = mne.events_from_annotations(raw, event_id={"0": 1, "1": 2})
         return mne.Epochs(
-            raw, events[0],
+            raw,
+            events[0],
             event_id=events[1],
             tmin=tmin,
             tmax=tmax,
             baseline=(tmin, 0),
-            preload=True
+            preload=True,
         )
 
     def preprocess(self, codes_path, subjects):
         model = load_codec(self.config)
-        
+
         data = self.load_data(os.path.join(self.root, self.mode))
         data = {k: v for k, v in data.items() if k.split("_")[1] in subjects}
         ch_locations = pd.read_csv(os.path.join(self.root, "ChannelsLocation.csv"))
@@ -206,7 +232,7 @@ class KaggleERN(Dataset):
         for seg in tqdm(proc_data):
             # Resample to 250 Hz
             seg = signal.resample_poly(seg, up=5, down=4, axis=1)
-            
+
             # Convert to tensor
             seg = torch.tensor(seg, dtype=torch.float32)
             if self.normalize:
@@ -214,7 +240,7 @@ class KaggleERN(Dataset):
                 mu = seg.mean(dim=1, keepdim=True)
                 sd = seg.std(dim=1, keepdim=True)
                 seg = (seg - mu) / (sd + 1e-8)
-                
+
             # Extract codes
             with torch.no_grad():
                 inp = seg.unsqueeze(1).cuda()  # Add batch dim
@@ -223,10 +249,12 @@ class KaggleERN(Dataset):
                 codes = torch.cat([c for c, _ in enc_frames], dim=-1)
                 # Permute to [C, T, n_q] for consistency
                 codes_data.append(codes.permute(0, 2, 1).cpu())
-            
+
         # Stack and convert to numpy
         codes_data = torch.stack(codes_data, dim=0).cpu().numpy()
-        print(f"Processed {len(codes_data)} trials from {len(set(proc_names))} subjects")
+        print(
+            f"Processed {len(codes_data)} trials from {len(set(proc_names))} subjects"
+        )
 
         # Save to HDF5
         if os.path.exists(codes_path):
@@ -261,7 +289,7 @@ def main(config):
         sr=250,  # Target sampling rate
     )
     print("Dataset length:", len(dataset))
-    
+
     eeg_in, label, subject = dataset[0]
     print(f"Sample shape: {eeg_in.shape}")
     print(f"Label: {label}, Subject: {subject}")
