@@ -1,13 +1,26 @@
 <div align="center">
 
-# BioCodec: Biosignal Tokenization Module
+<h1>BioCodec</h1>
 
-[![arXiv](https://img.shields.io/badge/arXiv-2510.09095-b31b1b.svg)](https://arxiv.org/abs/2510.09095)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h3>Neural Codecs as Biosignal Tokenizers</h3>
 
-Official implementation for the paper "Neural Codecs as Biosignal Tokenizers".
+[![arXiv](https://img.shields.io/badge/arXiv-2510.09095-b31b1b)](https://arxiv.org/abs/2510.09095)
+[![Paper](https://img.shields.io/badge/Paper-PDF-b31b1b)](https://arxiv.org/pdf/2510.09095)
+[![Weights](https://img.shields.io/badge/Hugging%20Face-Weights-f59e0b)](https://huggingface.co/braindecode/biocodec-pretrained)
+[![License](https://img.shields.io/badge/License-MIT-3b82f6)](LICENSE)
+
+Kleanthis Avramidis &nbsp; Tiantian Feng &nbsp; Woojae Jeong &nbsp; Jihwan Lee<br>
+Wenhui Cui &nbsp; Richard M. Leahy &nbsp; Shrikanth Narayanan
+
+University of Southern California
+
+<img src="assets/overview.png" width="700" alt="BioCodec overview: pre-training and fine-tuning">
 
 </div>
+
+BioCodec is a representation learning framework inspired by neural codecs that captures low-level signal characteristics in the form of discrete tokens. It is pre-trained on thousands of EEG hours and used across clinical diagnostic tasks, sleep physiology, and speech and motor imagery decoding.
+
+## Installation
 
 We recommend a conda environment with ``Python >= 3.12`` :
 
@@ -16,12 +29,15 @@ conda create -n biocodec python=3.12
 conda activate biocodec
 ```
 
-Install the dependencies:
+Clone the repository and install the dependencies:
 
 ```bash
+git clone https://github.com/klean2050/BioCodec-release.git BioCodec
 cd BioCodec
 pip install -r requirements.txt
 ```
+
+## Usage
 
 You can run BioCodec on a random sample:
 
