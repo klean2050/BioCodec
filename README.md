@@ -14,7 +14,7 @@ Wenhui Cui &nbsp; Richard M. Leahy &nbsp; Shrikanth Narayanan
 
 University of Southern California
 
-<img src="assets/overview.png" width="700" alt="BioCodec overview: pre-training and fine-tuning">
+<img src="assets/overview.png" width="760" alt="BioCodec overview: pre-training and fine-tuning">
 
 </div>
 
@@ -56,7 +56,7 @@ Fine-tune on a downstream dataset, e.g. BCI Competition IV-2a:
 ```bash
 python -m biocodec.ft_trainer datasets.name=BCIIV2A \
     datasets.raw_path=/path/to/BCICIV_2a datasets.codes_path=/path/to/codes \
-    model.n_channels=22 model.n_classes=4
+    model.n_channels=22 model.n_classes=4 model.n_timesteps=84
 ```
 
 The remaining options are in `biocodec/configs/ft_config.yaml`. Training logs to Weights & Biases; set `WANDB_MODE=disabled` to turn it off.

@@ -46,7 +46,7 @@ class BCI2aDataset(Dataset):
         self.transform = transform
 
         self.codes_path = self.config.datasets.codes_path
-        for mode in ("T", "E"):  # training and evaluation sessions
+        for mode in ("T", "E"):
             if not os.path.exists(os.path.join(self.codes_path, f"BCI2a_{mode}.h5")):
                 self.preprocess(
                     codes_path=os.path.join(self.codes_path, f"BCI2a_{mode}.h5"),
@@ -102,7 +102,7 @@ class BCI2aDataset(Dataset):
             picks = mne.pick_channels(raw.ch_names, include=non_eog)
             raw.pick(picks, verbose=False)
             raw.set_eeg_reference("average", verbose=False)
-            raw.filter(l_freq=0.5, h_freq=40, verbose=False)
+            raw.filter(l_freq=0.3, h_freq=50, verbose=False)
 
             # Extract events and epochs
             events = mne.events_from_annotations(
@@ -138,6 +138,7 @@ class BCI2aDataset(Dataset):
                     mu = seg[:, :pre_samp].mean(dim=1, keepdim=True)
                     sd = seg[:, :pre_samp].std(dim=1, keepdim=True)
                     seg = (seg - mu) / (sd + 1e-8)
+                seg = seg[:, pre_samp:]
 
                 with torch.no_grad():
                     inp = seg.unsqueeze(1).pin_memory()
