@@ -15,7 +15,7 @@ Wenhui Cui &nbsp; Richard M. Leahy &nbsp; Shrikanth Narayanan
 
 University of Southern California
 
-<img src="assets/overview.png" width="760" alt="BioCodec overview: pre-training and fine-tuning">
+<p><img src="assets/overview.png" width="760" alt="BioCodec overview: pre-training and fine-tuning"></p>
 
 </div>
 
