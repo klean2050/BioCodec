@@ -33,8 +33,7 @@ Clone the repository and install the dependencies:
 
 ```bash
 git clone https://github.com/klean2050/BioCodec.git
-cd BioCodec
-pip install -r requirements.txt
+cd BioCodec && pip install -r requirements.txt
 ```
 
 ## Usage
