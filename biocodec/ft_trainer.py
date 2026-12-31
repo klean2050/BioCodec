@@ -16,6 +16,7 @@ from sklearn.metrics import (
 
 from biocodec.datasets import (
     TUABDataset,
+    TUEVDataset,
     EEGMMIDataset,
     BCI2aDataset,
     KaggleERN,
@@ -24,10 +25,14 @@ from biocodec.datasets import (
     MCSDataset,
 )
 from biocodec.ft_model import BioCodecFT
-from biocodec.ft_base import BaselineCNN
 from biocodec.scheduler import WarmupCosineLrScheduler
 from biocodec.ft_eval import evaluate
-from biocodec.utils import *
+from biocodec.utils import (
+    compute_class_weights,
+    count_parameters,
+    save_master_checkpoint,
+    set_seed,
+)
 
 warnings.filterwarnings("ignore")
 
@@ -72,9 +77,9 @@ def train_one_epoch(
             scaler.update()
         else:
             this_loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
 
-        nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        optimizer.step()
         scheduler.step()
         accumulated_loss += this_loss.item()
         log_count += 1
@@ -116,7 +121,7 @@ def test_one_epoch(epoch, model, criterion, testloader, is_test=False):
         all_names.extend(test_id)
 
         if logits.size(1) == 2:
-            all_logits.append(logits[:, 1].cpu())
+            all_logits.append(torch.softmax(logits, dim=1)[:, 1].cpu())
         else:
             logits = torch.softmax(logits, dim=1)
             all_logits.append(logits.cpu())
@@ -183,7 +188,6 @@ def perform_training(config):
                     config=config,
                     is_test=False,
                     split_num=i,
-                    continuous=config.datasets.continuous,
                 )
                 for i in config.datasets.train_folds
             ]
@@ -192,11 +196,8 @@ def perform_training(config):
             config=config,
             is_test=False,
             split_num=config.datasets.valid_folds[0],
-            continuous=config.datasets.continuous,
         )
-        testset = TUABDataset(
-            config=config, is_test=True, continuous=config.datasets.continuous
-        )
+        testset = TUABDataset(config=config, is_test=True)
 
     elif config.datasets.name == "BCIIV2A":
         trainset = BCI2aDataset(config=config, subjects=[1, 2, 3, 4, 5])
@@ -307,10 +308,9 @@ def perform_training(config):
         n_books=config.pretrained.n_q,
         n_used=config.model.n_used,
         n_bins=config.pretrained.q_bins,
-        continuous=config.datasets.continuous,
         is_emg=config.common.is_emg,
     )
-    torch.compile(model)
+    model = torch.compile(model)
 
     logger.info(model)
     logger.info(config)
@@ -328,12 +328,10 @@ def perform_training(config):
         logger.info(f"Load model checkpoint, resume from {resume_epoch}")
         if resume_epoch >= config.common.max_epoch:
             raise ValueError(
-                f"Resume epoch {resume_epoch} is larger than total epochs {config.common.epochs}"
+                f"Resume epoch {resume_epoch} is larger than total epochs {config.common.max_epoch}"
             )
 
     model.cuda()
-    model = torch.compile(model)
-    torch.autograd.set_detect_anomaly(True)
 
     trainloader = data.DataLoader(
         trainset,
@@ -361,9 +359,9 @@ def perform_training(config):
     logger.info(f"There are {len(testset)} testing samples")
 
     # set optimizer and scheduler
-    optimizer = torch.optim.Adam(
+    optimizer = torch.optim.AdamW(
         model.parameters(),
-        betas=(0.5, 0.9),
+        betas=(0.5, 0.999),
         lr=config.optimization.lr,
         weight_decay=config.optimization.decay,
     )
@@ -377,7 +375,7 @@ def perform_training(config):
     scaler = GradScaler() if config.common.amp else None
 
     annots = (
-        np.concatenate([trainset.datasets[i].labels for i in range(1)])
+        np.concatenate([d.labels for d in trainset.datasets])
         if isinstance(trainset, data.ConcatDataset)
         else list(trainset.labels)
     )
@@ -455,16 +453,16 @@ def perform_training(config):
 
     # test the model
     logger.info("Testing the model")
-    # test_one_epoch(epoch, model, criterion, testloader, is_test=True)
     evaluate(config, model, testloader)
     if wandb.run is not None:
         wandb.finish()
 
 
-@hydra.main(config_path="configs", config_name="ft_config")
+@hydra.main(config_path="configs", config_name="ft_config", version_base=None)
 def main(config):
     os.makedirs(config.checkpoint.save_folder, exist_ok=True)
-    os.environ["CUDA_VISIBLE_DEVICES"] = config.common.gpus
+    os.makedirs(config.datasets.codes_path, exist_ok=True)
+    os.environ["CUDA_VISIBLE_DEVICES"] = str(config.common.gpus)
     torch.backends.cudnn.enabled = False
     perform_training(config)
 

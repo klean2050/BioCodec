@@ -248,6 +248,30 @@ class BioCodecModel(nn.Module):
         )
 
 
+def load_codec(config, is_emg=False):
+    """Load the pretrained codec described in a fine-tuning config."""
+    build = (
+        BioCodecModel._get_emg_model if is_emg else BioCodecModel._get_optimized_model
+    )
+    model = build(
+        sample_rate=config.model.sample_rate,
+        causal=config.pretrained.causal,
+        model_norm=config.pretrained.norm,
+        signal_normalize=config.pretrained.normalize,
+        segment=eval(config.pretrained.segment),
+        name=config.pretrained.name,
+        n_q=config.pretrained.n_q,
+        q_bins=config.pretrained.q_bins,
+    )
+    checkpoint = torch.load(config.common.codec_path, map_location="cuda")
+    state_dict = {
+        k.replace("_orig_mod.", ""): v
+        for k, v in checkpoint["model_state_dict"].items()
+    }
+    model.load_state_dict(state_dict)
+    return model.cuda().eval()
+
+
 if __name__ == "__main__":
     model = BioCodecModel._get_emg_model()
     model.eval()

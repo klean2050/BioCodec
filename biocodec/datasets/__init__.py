@@ -1,6 +1,7 @@
 from .h5_dataset_eeg import HDF5EEG
 from .h5_dataset_emg import HDF5EMG
 from .tuab import TUABDataset
+from .tuev import TUEVDataset
 from .bciiv2a import BCI2aDataset
 from .eeg_mmi import EEGMMIDataset
 from .kaggle_ern import KaggleERN

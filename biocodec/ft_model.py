@@ -1,6 +1,6 @@
 import math, torch, hydra
 import torch.nn as nn
-from biocodec.model import BioCodecModel
+from biocodec.model import load_codec
 from biocodec.utils import count_parameters
 
 
@@ -55,7 +55,7 @@ class BioCodecFT(nn.Module):
         self.config = config
         self.C, self.T = C, T
         self.n_books, self.n_used = n_books, n_used
-        self.d_model = d_model #* self.n_used
+        self.d_model = d_model * self.n_used
         self.linear_dim = self.d_model * 4
         self.is_emg = is_emg
 
@@ -115,33 +115,7 @@ class BioCodecFT(nn.Module):
         """
         Load a pretrained codec model and initialize embeddings from it
         """
-        codec_model = BioCodecModel._get_optimized_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        ) if not self.is_emg else BioCodecModel._get_emg_model(
-            sample_rate=self.config.model.sample_rate,
-            causal=self.config.pretrained.causal,
-            model_norm=self.config.pretrained.norm,
-            signal_normalize=self.config.pretrained.normalize,
-            segment=eval(self.config.pretrained.segment),
-            name=self.config.pretrained.name,
-            n_q=self.config.pretrained.n_q,
-            q_bins=self.config.pretrained.q_bins,
-        )
-        # load state dict from codec path
-        checkpoint = torch.load(self.config.common.codec_path, map_location="cuda")
-        checkpoint["model_state_dict"] = {
-            k.replace("_orig_mod.", ""): v
-            for k, v in checkpoint["model_state_dict"].items()
-        }
-        codec_model.load_state_dict(checkpoint["model_state_dict"])
-        codec_model = codec_model.cuda()
+        codec_model = load_codec(self.config, is_emg=self.is_emg)
         self._init_from_decoder(codec_model)
 
     def forward(self, codes: torch.LongTensor) -> torch.Tensor:
@@ -159,7 +133,7 @@ class BioCodecFT(nn.Module):
             self.code_embs[i](codes[:, :, :, i])  # (B, C, T, d_model)
             for i in range(self.n_used)
         ]
-        x = torch.sum(x, dim=-1)  # (B, C, T, n_books*d_model=K)
+        x = torch.cat(x, dim=-1)  # (B, C, T, n_books*d_model=K)
 
         # 2) Transformer on dim T:
         x = x.reshape(B * self.C, self.T, -1)  # (B*C, T, K)
@@ -182,7 +156,7 @@ class BioCodecFT(nn.Module):
         return self.classifier(x)  # (B, num_classes)
 
 
-@hydra.main(config_path="configs", config_name="ft_config")
+@hydra.main(config_path="configs", config_name="ft_config", version_base=None)
 def main(cfg):
     # Example config
     B, C, T, nc = 16, 2, 105 * 6, 5

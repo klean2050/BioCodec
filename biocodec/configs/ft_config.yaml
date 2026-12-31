@@ -6,12 +6,13 @@ common:
   seed: 79911092
   amp: False  # keep it False!
   gpus: "0"
-  codec_path: /PATH/TO/biocodec_trained.pt
+  codec_path: biocodec_ckpt.pt
   is_emg: False
   
 datasets:
   name: TUAB
-  proc_path: /PATH/TO/data-processed/
+  raw_path: /PATH/TO/dataset/  # original recordings
+  proc_path: /PATH/TO/data-processed/  # TUAB and TUEV: segmented recordings
   codes_path: /PATH/TO/data-codes/
   batch_size: 128
   num_workers: 0
@@ -51,7 +52,7 @@ pretrained:
 checkpoint:
   resume: False
   checkpoint_path: ''
-  save_folder: '/home/ec2-user/runs/ckpt_${datasets.name}'
+  save_folder: 'runs/ckpt_${datasets.name}'
   save_location: '${checkpoint.save_folder}/concat_opt2_5M_nq${model.n_used}_bs${datasets.batch_size}_' 
 
 distributed:
@@ -62,5 +63,6 @@ distributed:
   init_method: tcp
 
 eval:
+  # TUAB and SleepEDF only: seconds averaged per prediction (10 and 30)
   aggregate: 10
   hop_sec: 10

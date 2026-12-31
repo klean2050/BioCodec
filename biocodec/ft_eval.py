@@ -1,7 +1,6 @@
-import hydra, os, numpy as np
+import numpy as np
 import torch, logging, warnings
 from tqdm import tqdm
-from torch.utils import data
 from sklearn.metrics import (
     f1_score,
     roc_auc_score,
@@ -9,10 +8,6 @@ from sklearn.metrics import (
     average_precision_score,
     balanced_accuracy_score,
 )
-
-from biocodec.datasets import TUABDataset, SleepEDFDataset  
-from biocodec.ft_model import BioCodecFT
-from biocodec.utils import count_parameters, set_seed
 
 warnings.filterwarnings("ignore")
 logger = logging.getLogger("ft_eval")
@@ -74,79 +69,43 @@ def aggregate_session(names, logits, probas, labels):
 def evaluate(config, model, testloader):
     model.eval()
 
-    agg = config.eval.aggregate
+    # only these datasets have contiguous windows within a recording
+    contiguous = config.datasets.name in ("TUAB", "SleepEDF")
+    agg = config.eval.aggregate if contiguous else 0
     hop = config.eval.hop_sec
 
-    all_logits, all_preds = [], []
-    all_labels, all_names = [], []
+    all_logits, all_labels, all_names = [], [], []
     for x, y, rid in tqdm(testloader):
-        x = x.cuda(non_blocking=True)
-        y = y.cuda(non_blocking=True)
-
-        logits = model(x)  # [B, n_classes]
-        if logits.shape[1] == 2:
-            # binary: keep positive-class logit
-            all_logits.append(logits[:, 1].detach().cpu())
-        else:
-            # multi-class: keep full logits
-            all_logits.append(logits.detach().cpu())
-
-        preds = torch.argmax(logits, dim=1)
-        all_preds.append(preds.detach().cpu())
-        all_labels.append(y.detach().cpu())
+        logits = model(x.cuda(non_blocking=True))  # [B, n_classes]
+        all_logits.append(logits.detach().cpu())
+        all_labels.append(torch.as_tensor(y))
         all_names.extend(rid)
 
+    names = np.array(all_names)
+    logits = torch.cat(all_logits)
+    labels = torch.cat(all_labels).numpy()
+    probas = torch.softmax(logits, dim=1)[:, 1].numpy()
+    logits = logits.numpy()
+
     if agg == "session":
-        res_dict = aggregate_session(
-            np.array(all_names),
-            torch.cat(all_logits).numpy(),
-            (
-                torch.cat(all_logits).numpy()
-                if all_logits[0].ndim == 1
-                else torch.softmax(torch.cat(all_logits), dim=1)[:, 1].numpy()
-            ),
-            torch.cat(all_labels).numpy(),
-        )
+        res_dict = aggregate_session(names, logits, probas, labels)
     elif isinstance(agg, int) and agg > 0:
         res_dict = aggregate_fixed_length(
-            np.array(all_names),
-            torch.cat(all_logits).numpy(),
-            (
-                torch.sigmoid(torch.cat(all_logits)).numpy()
-                if all_logits[0].ndim == 1
-                else torch.softmax(torch.cat(all_logits), dim=1)[:, 1].numpy()
-            ),
-            torch.cat(all_labels).numpy(),
-            win_len_sec=5,
-            agg_len_sec=agg,
-            hop_sec=hop,
+            names, logits, probas, labels, win_len_sec=5, agg_len_sec=agg, hop_sec=hop
         )
     else:
-        res_dict = {
-            "ids": np.array(all_names),
-            "logits": torch.cat(all_logits).numpy(),
-            "probas": (
-                torch.sigmoid(torch.cat(all_logits)).numpy()
-                if all_logits[0].ndim == 1
-                else torch.softmax(torch.cat(all_logits), dim=1)[:, 1].numpy()
-            ),
-            "labels": torch.cat(all_labels).numpy(),
-        }
+        res_dict = {"ids": names, "logits": logits, "probas": probas, "labels": labels}
 
-    if all_logits[0].ndim == 1:
-        # binary
+    y_true = res_dict["labels"]
+    if logits.shape[1] == 2:
         probas = res_dict["probas"]
-        y_true = res_dict["labels"]
-        y_pred = (res_dict["probas"] >= 0.5).astype(int)
+        y_pred = (probas >= 0.5).astype(int)
         metrics = {
             "roc_auc": roc_auc_score(y_true, probas),
             "pr_auc": average_precision_score(y_true, probas),
             "balanced_accuracy": balanced_accuracy_score(y_true, y_pred),
         }
     else:
-        # multi-class
-        probas = torch.softmax(torch.tensor(res_dict["logits"]), dim=1).numpy()
-        y_true = res_dict["labels"]
         y_pred = np.argmax(res_dict["logits"], axis=1)
         metrics = {
             "weighted_f1": f1_score(y_true, y_pred, average="weighted"),
