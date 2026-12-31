@@ -11,7 +11,6 @@ class WarmUpLR(_LRScheduler):
     """
 
     def __init__(self, optimizer, iter_per_epoch, warmup_epoch, last_epoch=-1):
-
         self.total_iters = iter_per_epoch * warmup_epoch
         self.iter_per_epoch = iter_per_epoch
         super().__init__(optimizer, last_epoch)
