@@ -1,4 +1,4 @@
-import torch, h5py
+import torch, h5py, os
 from torch.utils.data import Dataset
 from torchaudio.functional import resample
 
@@ -12,13 +12,13 @@ class HDF5EEG(Dataset):
             self.fixed_len = self.fixed_len // 5
             self.n_splits = int(max(1, self.fixed_len // 1e6))
             self.datapaths = [
-                config.datasets.test_path + f"split_{19-i}.h5"
+                os.path.join(config.datasets.test_path, f"split_{19-i}.h5")
                 for i in range(self.n_splits)
             ]
         elif mode == "train":
             self.n_splits = int(max(1, self.fixed_len // 1e6))
             self.datapaths = [
-                config.datasets.train_path + f"split_{8+i}.h5"
+                os.path.join(config.datasets.train_path, f"split_{8+i}.h5")
                 for i in range(self.n_splits)
             ]
         else:
@@ -32,7 +32,6 @@ class HDF5EEG(Dataset):
 
     def __getitem__(self, idx, sample_rate=None):
         if self.h5_files is None:
-            self.h5_files = [h5py.File(p, "r") for p in self.datapaths]
             self.h5_files = [
                 h5py.File(
                     p,

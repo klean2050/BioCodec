@@ -11,7 +11,7 @@ class HDF5EMG(Dataset):
         self.transform = transform
         self.mode = mode
         self.fpaths = [
-            config.datasets.path + s
+            os.path.join(config.datasets.path, s)
             for s in os.listdir(config.datasets.path)
             if mode in s
         ]
@@ -21,7 +21,6 @@ class HDF5EMG(Dataset):
 
     def __getitem__(self, idx, sample_rate=None):
         if self.h5_files is None:
-            self.h5_files = [h5py.File(p, "r") for p in self.fpaths]
             self.h5_files = [
                 h5py.File(
                     p,
@@ -31,7 +30,7 @@ class HDF5EMG(Dataset):
                     rdcc_w0=0.75,
                     rdcc_nslots=1 << 17,
                 )
-                for p in self.datapaths
+                for p in self.fpaths
             ]
             self.data = [
                 self.h5_files[i]["emg_input"] for i in range(len(self.h5_files))

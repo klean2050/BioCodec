@@ -52,4 +52,4 @@ distributed:
 
 hydra:
   run:
-    dir: /PATH/TO/biocodec-runs/${now:%Y-%m-%d}_${now:%H-%M-%S}
+    dir: runs/${now:%Y-%m-%d}_${now:%H-%M-%S}

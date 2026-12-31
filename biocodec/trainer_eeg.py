@@ -65,19 +65,15 @@ def train_one_epoch(
 
         # multiple backward calls --> retain_graph = True
         # https://github.com/ZhikangNiu/encodec-pytorch/issues/21#issuecomment-2122593367
+        loss_g = losses["l_t"] * 0.2 + losses["l_f"] * 1.0 + loss_w
         if config.common.amp:
-            loss_g = losses["l_t"] * 0.1 + losses["l_f"] * 1.0 + loss_w
-            scaler.scale(loss_g).backward(retain_graph=True)
-            # torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.scale(loss_g).backward()
             scaler.step(optimizer)
             scaler.update()
         else:
-            loss_g = torch.tensor([0.0], device="cuda", requires_grad=True)
-            loss_g = losses["l_t"] * 0.2 + losses["l_f"] * 1.0 + loss_w
             loss_g.backward(retain_graph=True)
-
-        loss_w.backward()
-        optimizer.step()
+            loss_w.backward()
+            optimizer.step()
 
         # Accumulate losses
         log_count += 1
@@ -147,16 +143,17 @@ def test_one_epoch(epoch, model, testloader, config):
     for test_sig, _ in progress_bar:
         signal_in = test_sig.cuda(non_blocking=True)  # [B, T]
         signal_out = model(signal_in.unsqueeze(1))  # [B, 1, T]
-        losses.update(total_loss(signal_in, signal_out.squeeze(1)))
+        for k, l in total_loss(signal_in, signal_out.squeeze(1)).items():
+            losses[k] += l.item() / len(testloader)
 
     if config.distributed.data_parallel and dist.get_rank() != 0:
         return  # Only log from the main process
 
-    log_msg = (
-        f"| TEST | epoch: {epoch} | Loss: {sum([l.item() for l in losses.values()])}"
-    )
+    # reconstruction loss, weighted as in training
+    loss = losses["l_t"] * 0.2 + losses["l_f"]
+    log_msg = f"| TEST | epoch: {epoch} | Loss: {loss:.4f}"
     for k, l in losses.items():
-        wandb.log({f"Test/{k}": l.item(), "epoch": epoch})
+        wandb.log({f"Test/{k}": l, "epoch": epoch})
     logger.info(log_msg)
 
 
@@ -220,7 +217,7 @@ def perform_training(rank, world_size, config):
         logger.info(f"Load model checkpoint, resume from {resume_epoch}")
         if resume_epoch >= config.common.max_epoch:
             raise ValueError(
-                f"Resume epoch {resume_epoch} is larger than total epochs {config.common.epochs}"
+                f"Resume epoch {resume_epoch} is larger than total epochs {config.common.max_epoch}"
             )
 
     train_sampler, test_sampler = None, None
@@ -339,12 +336,12 @@ def perform_training(rank, world_size, config):
         wandb.finish()
 
 
-@hydra.main(config_path="configs", config_name="main_config")
+@hydra.main(config_path="configs", config_name="eeg_config", version_base=None)
 def main(config):
     os.makedirs(config.checkpoint.save_folder, exist_ok=True)
     torch.backends.cudnn.enabled = False
 
-    os.environ["CUDA_VISIBLE_DEVICES"] = config.common.gpus
+    os.environ["CUDA_VISIBLE_DEVICES"] = str(config.common.gpus)
     if config.distributed.data_parallel:
         start_distributed_train(
             perform_training,

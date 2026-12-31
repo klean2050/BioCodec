@@ -49,4 +49,4 @@ distributed:
 
 hydra:
   run:
-    dir: /PATH/TO/biocodec-runs/emg_${now:%Y-%m-%d}_${now:%H-%M-%S}
+    dir: runs/emg_${now:%Y-%m-%d}_${now:%H-%M-%S}

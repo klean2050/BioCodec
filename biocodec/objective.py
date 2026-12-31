@@ -1,4 +1,4 @@
-import torch, os
+import torch
 from biocodec.spectra import EEG2Spec, EMG2Spec
 
 

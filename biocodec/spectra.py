@@ -1,4 +1,4 @@
-import torch, torch.nn as nn, os
+import torch, torch.nn as nn
 import torch.nn.functional as F
 
 

@@ -90,7 +90,7 @@ def start_distributed_train(train_fn, world_size, config, dist_init_method="tcp"
     Starts distributed training using torch.multiprocessing.spawn
 
     Args:
-        train_fn: Training function, must accept (rank, world_size, config, dist_init_method)
+        train_fn: Training function, must accept (rank, world_size, config)
         world_size: Total number of processes (1 per available GPU)
         config: Hydra or argparse config
         dist_init_method: e.g., tcp://IP:PORT or file://<path>
@@ -109,7 +109,7 @@ def start_distributed_train(train_fn, world_size, config, dist_init_method="tcp"
 
     mp.spawn(
         fn=train_fn,
-        args=(world_size, config, dist_init_method),
+        args=(world_size, config),
         nprocs=world_size,
         join=True,
     )
