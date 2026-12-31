@@ -32,18 +32,34 @@ conda activate biocodec
 Clone the repository and install the dependencies:
 
 ```bash
-git clone https://github.com/klean2050/BioCodec-release.git BioCodec
+git clone https://github.com/klean2050/BioCodec.git
 cd BioCodec
 pip install -r requirements.txt
 ```
 
 ## Usage
 
-You can run BioCodec on a random sample:
+Load the pre-trained codec and tokenize single-channel signals, sampled at 250 Hz and z-scored:
+
+```python
+import torch
+from omegaconf import OmegaConf
+from biocodec.model import load_codec
+
+codec = load_codec(OmegaConf.load("biocodec/configs/ft_config.yaml"))
+x = torch.randn(4, 1, 1250).cuda()  # (batch, 1, time)
+codes, _ = codec.encode(x)[0]  # (batch, 6 codebooks, 105 tokens)
+```
+
+Fine-tune on a downstream dataset, e.g. BCI Competition IV-2a:
 
 ```bash
-python -m biocodec.model
+python -m biocodec.ft_trainer datasets.name=BCIIV2A \
+    datasets.raw_path=/path/to/BCICIV_2a datasets.codes_path=/path/to/codes \
+    model.n_channels=22 model.n_classes=4
 ```
+
+The remaining options are in `biocodec/configs/ft_config.yaml`. Training logs to Weights & Biases; set `WANDB_MODE=disabled` to turn it off.
 
 ## Acknowledgements
 
