@@ -67,7 +67,7 @@ def train_one_epoch(
         # https://github.com/ZhikangNiu/encodec-pytorch/issues/21#issuecomment-2122593367
         loss_g = losses["l_t"] * 0.2 + losses["l_f"] * 1.0 + loss_w
         if config.common.amp:
-            scaler.scale(loss_g).backward()
+            scaler.scale(loss_g + loss_w).backward()
             scaler.step(optimizer)
             scaler.update()
         else:

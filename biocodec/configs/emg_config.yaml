@@ -48,5 +48,7 @@ distributed:
   master_port: 6008
 
 hydra:
+  job:
+    chdir: True  # save checkpoints in the run folder
   run:
     dir: runs/emg_${now:%Y-%m-%d}_${now:%H-%M-%S}
